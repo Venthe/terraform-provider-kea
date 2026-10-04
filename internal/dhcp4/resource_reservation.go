@@ -18,6 +18,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/venthe/terraform-provider-kea/internal/clients"
@@ -101,8 +103,13 @@ func (r *ReservationResource) Schema(ctx context.Context, req resource.SchemaReq
 				ElementType: types.StringType,
 			},
 			"hostname": schema.StringAttribute{
-				Description: "Hostname to assign to the client.",
+				Description: "Hostname to assign to the client. Spaces are replaced with dashes.",
 				Optional:    true,
+				Computed:    true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+					sanitizeHostnamePlanModifier{},
+				},
 			},
 			"next_server": schema.StringAttribute{
 				Description: "Next server address for network booting (`siaddr` field in DHCP packet).",

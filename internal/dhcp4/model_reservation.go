@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-nettypes/hwtypes"
 	"github.com/hashicorp/terraform-plugin-framework-nettypes/iptypes"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/venthe/terraform-provider-kea/internal/keatypes"
 	"github.com/venthe/terraform-provider-kea/kea"
@@ -58,7 +60,7 @@ func (m *ReservationModel) ToAPI(ctx context.Context) (keadhcp4.Reservation, dia
 		HWAddress:      macAddrToHexID(m.HWAddress),
 		IPAddress:      ipv4Pointer(m.IPAddress),
 		BootFileName:   m.BootFileName.ValueStringPointer(),
-		Hostname:       m.Hostname.ValueStringPointer(),
+		Hostname:       sanitizeHostname(m.Hostname),
 		NextServer:     ipv4Pointer(m.NextServer),
 		ServerHostname: m.ServerHostname.ValueStringPointer(),
 	}
@@ -284,4 +286,30 @@ func macAddrToHexID(addr hwtypes.MACAddress) kea.HexID {
 	a, _ := addr.ValueMACAddress()
 	id, _ := kea.ParseHexID(a.String())
 	return id
+}
+
+// sanitizeHostname replaces spaces with dashes, as spaces are invalid in hostnames.
+func sanitizeHostname(h types.String) *string {
+	if h.IsNull() || h.IsUnknown() {
+		return nil
+	}
+	v := strings.ReplaceAll(h.ValueString(), " ", "-")
+	return &v
+}
+
+type sanitizeHostnamePlanModifier struct{}
+
+func (sanitizeHostnamePlanModifier) Description(context.Context) string {
+	return "Replaces spaces in the hostname with dashes."
+}
+
+func (m sanitizeHostnamePlanModifier) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (sanitizeHostnamePlanModifier) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	resp.PlanValue = types.StringValue(strings.ReplaceAll(req.ConfigValue.ValueString(), " ", "-"))
 }
