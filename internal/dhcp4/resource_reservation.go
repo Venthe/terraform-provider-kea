@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/venthe/terraform-provider-kea/internal/errors"
 	"github.com/venthe/terraform-provider-kea/internal/keatypes"
 	"github.com/venthe/terraform-provider-kea/kea/keadhcp4"
+	"github.com/venthe/terraform-provider-kea/kea/keaquery"
 )
 
 var _ resource.ResourceWithConfigure = (*ReservationResource)(nil)
@@ -260,8 +262,20 @@ func (r *ReservationResource) Create(ctx context.Context, req resource.CreateReq
 	}
 
 	if err := r.client.AddReservation(ctx, reservation); err != nil {
-		resp.Diagnostics.AddError("Error Adding Reservation", err.Error())
-		return
+		// Replace pre-existing reservations that conflict by identifier or IP.
+		replaced, delErr := r.deleteConflicting(ctx, &data)
+		if delErr != nil {
+			resp.Diagnostics.AddError("Error Removing Existing Reservation", delErr.Error())
+			return
+		}
+		if !replaced {
+			resp.Diagnostics.AddError("Error Adding Reservation", err.Error())
+			return
+		}
+		if err := r.client.AddReservation(ctx, reservation); err != nil {
+			resp.Diagnostics.AddError("Error Adding Reservation", err.Error())
+			return
+		}
 	}
 
 	created, err := r.client.GetReservation(ctx, data.BuildQuery())
@@ -277,6 +291,31 @@ func (r *ReservationResource) Create(ctx context.Context, req resource.CreateReq
 
 	resp.Diagnostics.Append(data.FromAPI(ctx, created)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+func (r *ReservationResource) deleteConflicting(ctx context.Context, data *ReservationModel) (bool, error) {
+	queries := []keaquery.ReservationQuery{data.BuildQuery()}
+	if !data.IPAddress.IsNull() && !data.IPAddress.IsUnknown() {
+		if ip, err := netip.ParseAddr(data.IPAddress.ValueString()); err == nil {
+			queries = append(queries, keaquery.ReservationByIP(uint32(data.SubnetID.ValueInt64()), ip))
+		}
+	}
+
+	deleted := false
+	for _, q := range queries {
+		existing, err := r.client.GetReservation(ctx, q)
+		if err != nil {
+			return deleted, err
+		}
+		if existing == nil {
+			continue
+		}
+		if err := r.client.DeleteReservation(ctx, q); err != nil {
+			return deleted, err
+		}
+		deleted = true
+	}
+	return deleted, nil
 }
 
 func (r *ReservationResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
