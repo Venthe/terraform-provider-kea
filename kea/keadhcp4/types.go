@@ -14,6 +14,19 @@ type Subnet struct {
 	SharedNetworkName string `json:"shared-network-name,omitempty"`
 }
 
+// SubnetConfig holds the subnet fields managed by the provider.
+type SubnetConfig struct {
+	ID     uint32 `json:"id"`
+	Subnet string `json:"subnet"`
+
+	Pools      []Pool       `json:"pools,omitempty"`
+	OptionData []OptionData `json:"option-data,omitempty"`
+}
+
+type Pool struct {
+	Pool string `json:"pool"`
+}
+
 type Reservation struct {
 	SubnetID uint32 `json:"subnet-id"`
 
